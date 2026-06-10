@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP Lamp Controller</title>
+  <style>
+    :root {
+      --bg: #eef3f5;
+      --panel: #ffffff;
+      --line: #d1dbe1;
+      --ink: #1c2b33;
+      --muted: #647984;
+      --accent: #0f6f8f;
+      --ok: #2d915f;
+      --warn: #b46a21;
+      --danger: #9b2d2d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      color: var(--ink);
+      background: radial-gradient(circle at 80% 10%, rgba(15, 111, 143, 0.16), transparent 35%), var(--bg);
+    }
+    .app {
+      max-width: 980px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 12px;
+    }
+    .card {
+      grid-column: span 12;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      padding: 14px;
+      box-shadow: 0 8px 24px rgba(8, 20, 28, 0.08);
+    }
+    @media (min-width: 860px) {
+      .half { grid-column: span 6; }
+    }
+    h1 { margin: 0 0 8px; font-size: 1.15rem; }
+    h2 { margin: 0 0 10px; font-size: 0.95rem; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, input, select {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font: inherit;
+      color: var(--ink);
+      background: #fbfdfe;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+    button.ok { background: var(--ok); color: #fff; border-color: transparent; }
+    button.warn { background: var(--warn); color: #fff; border-color: transparent; }
+    button.danger { background: var(--danger); color: #fff; border-color: transparent; }
+    .status {
+      margin-top: 10px;
+      border: 1px solid #ccdae2;
+      border-radius: 8px;
+      background: #f5f9fb;
+      padding: 10px;
+      min-height: 42px;
+      font-size: 0.95rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .pill {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+      background: #fcfeff;
+    }
+    .pill b { display: block; color: var(--muted); font-size: 0.82rem; }
+    .pill span { font-weight: 700; font-size: 1.05rem; }
+    .hint { margin: 8px 0 0; color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="card">
+      <h1>ESP Lamp Controller</h1>
+      <h2>AP SSID: DiscoStar#1. Hold reset button on D6 for 5s to clear calibration and Wi-Fi settings.</h2>
+      <div class="row">
+        <button class="primary" id="refreshBtn">Refresh Status</button>
+        <button class="danger" id="stopBtn">Stop</button>
+      </div>
+      <div class="status" id="statusBox">Ready.</div>
+    </section>
+
+    <section class="card half">
+      <h1>Calibration</h1>
+      <h2>Capture 5 closed tries and 5 open tries, then finalize.</h2>
+      <div class="row">
+        <button id="manualOpenBtn">Run Forward @ 25</button>
+        <button class="warn" id="manualStopBtn">Stop Motor</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="ok" id="capClosedBtn">Capture Closed Try</button>
+        <button class="ok" id="capOpenBtn">Capture Open Try</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="finalizeBtn">Finalize Calibration</button>
+        <button class="danger" id="resetCalBtn">Reset Calibration</button>
+      </div>
+      <p class="hint" id="calHint">No samples yet.</p>
+    </section>
+
+    <section class="card half">
+      <h1>Animations</h1>
+      <h2>Requires successful calibration.</h2>
+      <div class="row">
+        <button class="primary" id="openFullBtn">Open Fully</button>
+        <button class="primary" id="closeFullBtn">Close Fully</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="pctInput" type="number" min="0" max="100" value="40" style="width:120px">
+        <button class="primary" id="openLevelBtn">Open to %</button>
+      </div>
+      <p class="hint">`pct` means percent open between closed and open calibration points.</p>
+    </section>
+
+    <section class="card half">
+      <h1>Wi-Fi Mode</h1>
+      <h2>Keep AP only, or run AP+STA.</h2>
+      <div class="row">
+        <select id="wifiMode">
+          <option value="ap">AP only</option>
+          <option value="apsta">AP + STA</option>
+        </select>
+        <input id="ssidInput" type="text" placeholder="Router SSID">
+        <input id="pwdInput" type="password" placeholder="Router Password">
+        <button id="saveWifiBtn">Save Wi-Fi</button>
+      </div>
+    </section>
+
+    <section class="card half">
+      <h1>Live Readout</h1>
+      <div class="grid">
+        <div class="pill"><b>Feedback Raw</b><span id="rawVal">-</span></div>
+        <div class="pill"><b>Angle Est</b><span id="angleVal">-</span></div>
+        <div class="pill"><b>Speed</b><span id="speedVal">-</span></div>
+        <div class="pill"><b>Target</b><span id="targetVal">-</span></div>
+      </div>
+      <p class="hint" id="metaHint">Waiting for status...</p>
+    </section>
+  </main>
+
+  <script>
+    const statusBox = document.getElementById("statusBox");
+    const calHint = document.getElementById("calHint");
+    const metaHint = document.getElementById("metaHint");
+
+    const rawVal = document.getElementById("rawVal");
+    const angleVal = document.getElementById("angleVal");
+    const speedVal = document.getElementById("speedVal");
+    const targetVal = document.getElementById("targetVal");
+
+    const wifiMode = document.getElementById("wifiMode");
+    const ssidInput = document.getElementById("ssidInput");
+    const pwdInput = document.getElementById("pwdInput");
+
+    function setStatus(msg) {
+      statusBox.textContent = msg;
+    }
+
+    async function api(path, method = "GET") {
+      const res = await fetch(path, { method });
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch (_) {
+        return { ok: false, raw: text };
+      }
+    }
+
+    async function refreshStatus() {
+      const data = await api("/api/status");
+      if (!data.ok) {
+        setStatus("Status failed");
+        return;
+      }
+
+      rawVal.textContent = data.feedback_raw;
+      angleVal.textContent = data.feedback_angle_est;
+      speedVal.textContent = data.speed;
+      targetVal.textContent = data.motion_target === null ? "-" : data.motion_target;
+
+      calHint.textContent = `Closed tries: ${data.cal_closed_tries}/${data.required_tries}, Open tries: ${data.cal_open_tries}/${data.required_tries}, done: ${data.calibration_done}`;
+      metaHint.textContent = `fb_closed=${data.fb_closed}, fb_open=${data.fb_open}, tol=${data.tolerance}, AP IP=${data.ap_ip}, STA IP=${data.sta_ip || "-"}`;
+    }
+
+    async function quick(path, method = "POST") {
+      const data = await api(path, method);
+      setStatus(JSON.stringify(data));
+      await refreshStatus();
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", refreshStatus);
+    document.getElementById("stopBtn").addEventListener("click", () => quick("/api/stop"));
+    document.getElementById("manualOpenBtn").addEventListener("click", () => quick("/api/speed?value=25"));
+    document.getElementById("manualStopBtn").addEventListener("click", () => quick("/api/stop"));
+
+    document.getElementById("capClosedBtn").addEventListener("click", () => quick("/api/calibration/capture-closed"));
+    document.getElementById("capOpenBtn").addEventListener("click", () => quick("/api/calibration/capture-open"));
+    document.getElementById("finalizeBtn").addEventListener("click", () => quick("/api/calibration/finalize"));
+    document.getElementById("resetCalBtn").addEventListener("click", () => quick("/api/calibration/reset"));
+
+    document.getElementById("openFullBtn").addEventListener("click", () => quick("/api/open-full"));
+    document.getElementById("closeFullBtn").addEventListener("click", () => quick("/api/close-full"));
+    document.getElementById("openLevelBtn").addEventListener("click", () => {
+      const pct = Math.max(0, Math.min(100, Number(document.getElementById("pctInput").value) || 0));
+      quick(`/api/open-level?pct=${pct}`);
+    });
+
+    document.getElementById("saveWifiBtn").addEventListener("click", async () => {
+      const mode = wifiMode.value;
+      const ssid = encodeURIComponent(ssidInput.value.trim());
+      const password = encodeURIComponent(pwdInput.value);
+      await quick(`/api/wifi/save?mode=${mode}&ssid=${ssid}&password=${password}`);
+    });
+
+    refreshStatus();
+    setInterval(refreshStatus, 1500);
+  </script>
+</body>
+</html>

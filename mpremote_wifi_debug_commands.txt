@@ -1,0 +1,72 @@
+# Replace /dev/ttyUSB0 with your ESP serial port if different.
+# Replace YOUR_WIFI_NAME and YOUR_WIFI_PASSWORD before running the save command.
+
+mpremote connect /dev/ttyUSB0 exec "import network; sta=network.WLAN(network.STA_IF); print('active', sta.active()); print('connected', sta.isconnected()); print('status', sta.status()); print('ifconfig', sta.ifconfig())"
+
+mpremote connect /dev/ttyUSB0 exec "import network; ap=network.WLAN(network.AP_IF); sta=network.WLAN(network.STA_IF); print('AP', ap.active(), ap.ifconfig()); print('STA', sta.active(), sta.isconnected(), sta.status(), sta.ifconfig())"
+
+mpremote connect /dev/ttyUSB0 fs cat cfg.json
+
+curl "http://192.168.4.1/api/wifi/save?mode=apsta&ssid=YOUR_WIFI_NAME&password=YOUR_WIFI_PASSWORD"
+
+curl "http://192.168.4.1/api/status"
+
+# After STA connects, replace ESP_ROUTER_IP with the IP shown in sta.ifconfig(), for example 192.168.1.77.
+curl "http://ESP_ROUTER_IP/api/status"
+
+# Status values:
+# 3 connected, got IP
+# 1 connecting
+# 0 idle
+# -1 connect failed
+# -2 network not found
+# -3 wrong password
+
+# Debug: app not responding / browser shows ERR_CONNECTION_REFUSED
+mpremote connect /dev/ttyUSB0 reset
+
+curl "http://192.168.4.1/api/status"
+
+mpremote connect /dev/ttyUSB0 repl
+
+# Press the physical reset button while REPL is open to watch boot errors.
+# Do not type: import main
+# main.py runs automatically on boot; importing it again can cause MemoryError on ESP8266.
+
+# Debug: check free memory without importing main.py again
+mpremote connect /dev/ttyUSB0 exec "import gc; gc.collect(); print(gc.mem_free())"
+
+# Debug: inspect saved config
+mpremote connect /dev/ttyUSB0 fs cat cfg.json
+
+# Debug: list files on the ESP
+mpremote connect /dev/ttyUSB0 fs ls
+
+# Debug: upload updated files and reset
+mpremote connect /dev/ttyUSB0 fs cp main.py :main.py
+mpremote connect /dev/ttyUSB0 reset
+
+# UDP gesture streaming: send plain float values 0.0..1.0 to ESP_IP:4210.
+# Direct ESP AP IP is usually 192.168.4.1.
+# UDP stream reuses the current Set Speed / run-speed value.
+
+python3 - <<'PY'
+import math
+import socket
+import time
+
+addr = ("192.168.4.1", 4210)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+while True:
+    v = (math.sin(time.time()) + 1) / 2
+    s.sendto(("%.3f" % v).encode(), addr)
+    time.sleep(0.1)
+PY
+
+# One-shot UDP test values
+python3 - <<'PY'
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.sendto(b"0.5", ("192.168.4.1", 4210))
+PY

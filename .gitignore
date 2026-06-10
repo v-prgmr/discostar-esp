@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+
+# Downloaded firmware/tooling
+*.bin
+esptool/
+
+# ESP runtime config copied from/generated on device
+cfg.json
+
+# Local editor/OS files
+.DS_Store
+.vscode/
+.idea/

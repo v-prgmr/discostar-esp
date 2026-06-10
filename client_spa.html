@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lamp Client SPA</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; max-width: 860px; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .pill { border: 1px solid #ddd; border-radius: 8px; padding: 8px; background: #fafafa; }
+    .pill b { display: block; color: #666; font-size: 12px; }
+    .pill span { font: 700 18px monospace; }
+    button, input, select { padding: 8px; }
+    #log { white-space: pre-wrap; font-family: monospace; background: #f7f7f7; padding: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Lamp Controller (Client SPA)</h1>
+  <div class="card">
+    <div class="row">
+      <label>ESP Base URL:</label>
+      <input id="base" value="http://192.168.4.1" style="min-width:260px">
+      <button id="status">Refresh Status</button>
+      <button id="stop">Stop</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Calibration</h3>
+    <p>Capture 5 closed samples at the close end switch and 5 open samples at the open end switch, then finalize.</p>
+    <div class="row">
+      <label for="calSpeed">Speed:</label>
+      <input id="calSpeed" type="number" min="1" max="100" value="25" style="width:100px" title="Calibration speed">
+      <button id="setRunSpeed">Set Speed</button>
+      <button id="runOpen">Run Forward</button>
+      <button id="runReverse">Run Reverse</button>
+      <button id="setForward">Set Open = Forward</button>
+      <button id="setBackward">Set Open = Backward</button>
+      <button id="captureClosed">Capture Closed</button>
+      <button id="captureOpen">Capture Open</button>
+      <button id="finalizeCal">Finalize Calibration</button>
+      <button id="resetCal">Reset Calibration</button>
+    </div>
+    <div class="grid" style="margin-top:8px">
+      <div class="pill"><b>Closed samples</b><span id="closedCount">-</span></div>
+      <div class="pill"><b>Open samples</b><span id="openCount">-</span></div>
+      <div class="pill"><b>Calibration done</b><span id="calDone">-</span></div>
+      <div class="pill"><b>Homed</b><span id="fbHomed">-</span></div>
+      <div class="pill"><b>Saved closed</b><span id="fbClosed">-</span></div>
+      <div class="pill"><b>Saved open</b><span id="fbOpen">-</span></div>
+      <div class="pill"><b>Travel</b><span id="fbTravel">-</span></div>
+      <div class="pill"><b>Tolerance</b><span id="fbTol">-</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Animations</h3>
+    <div class="row">
+      <button id="openFull">Open Full</button>
+      <button id="closeFull">Close Full</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="openToValue" type="number" min="0" max="1" step="0.01" value="0.5" style="width:120px">
+      <button id="openTo">Open To 0..1</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Wi-Fi Mode</h3>
+    <div class="row">
+      <select id="mode"><option value="ap">AP only</option><option value="apsta">AP + STA</option></select>
+      <input id="ssid" placeholder="Router SSID">
+      <input id="pwd" placeholder="Router Password" type="password">
+      <button id="saveWifi">Save Wi-Fi</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>LED Config</h3>
+    <div class="row">
+      <label for="ledCount">LED count:</label>
+      <input id="ledCount" type="number" min="1" max="100" value="2" style="width:100px">
+      <label for="ledBrightness">Brightness:</label>
+      <input id="ledBrightness" type="number" min="0" max="1" step="0.05" value="0.7" style="width:100px">
+      <button id="setLedCount">Set LED Count</button>
+      <button id="testLedFire">Test Purple Fire</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Feedback Debug</h3>
+    <div class="grid">
+      <div class="pill"><b>A0 raw</b><span id="fbRaw">-</span></div>
+      <div class="pill"><b>Unwrapped</b><span id="fbUnwrapped">-</span></div>
+      <div class="pill"><b>Turns</b><span id="fbTurns">-</span></div>
+      <div class="pill"><b>Wrap count</b><span id="fbWraps">-</span></div>
+      <div class="pill"><b>Last raw</b><span id="fbLast">-</span></div>
+      <div class="pill"><b>Threshold</b><span id="fbThreshold">-</span></div>
+      <div class="pill"><b>Target</b><span id="fbTarget">-</span></div>
+      <div class="pill"><b>LED Count</b><span id="ledCountStatus">-</span></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="resetFeedback">Reset Feedback Tracker</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Status / Log</h3>
+    <div id="log">Ready.</div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = (msg) => { $("log").textContent = typeof msg === "string" ? msg : JSON.stringify(msg, null, 2); };
+    const base = () => $("base").value.trim().replace(/\/$/, "");
+
+    async function call(path) {
+      const res = await fetch(base() + path, { method: "GET" });
+      const txt = await res.text();
+      try { return JSON.parse(txt); } catch { return { ok: 0, raw: txt }; }
+    }
+
+    async function run(path) {
+      try {
+        const data = await call(path);
+        if (path === "/api/status") updateFeedback(data);
+        log(data);
+      } catch (e) {
+        log("Request failed: " + e.message);
+      }
+    }
+
+    function setText(id, value) {
+      $(id).textContent = value === undefined || value === null ? "-" : value;
+    }
+
+    function updateFeedback(data) {
+      const raw = data.fr ?? data.feedback_raw;
+      const unwrapped = data.fu ?? data.feedback_unwrapped;
+      const turns = data.tn ?? data.feedback_turns;
+      const wraps = data.fw ?? data.feedback_wraps;
+      const last = data.fl ?? data.feedback_last;
+      const threshold = data.wt ?? data.feedback_wrap_threshold;
+      const target = data.tg ?? data.motion_target;
+      const runSpeed = data.rs;
+      const ledCount = data.ln;
+      const required = data.rq ?? data.required_tries ?? 5;
+      const closedCount = data.cc ?? data.closed_sample_count ?? 0;
+      const openCount = data.oc ?? data.open_sample_count ?? 0;
+      const calDone = data.cd ?? data.cal_done;
+      const homed = data.fh ?? data.feedback_homed;
+
+      setText("fbRaw", raw);
+      setText("fbUnwrapped", unwrapped);
+      setText("fbTurns", turns);
+      setText("fbWraps", wraps);
+      setText("fbLast", last);
+      setText("fbThreshold", threshold);
+      setText("fbTarget", target);
+      setText("ledCountStatus", ledCount);
+      if (runSpeed !== undefined && document.activeElement !== $("calSpeed")) $("calSpeed").value = runSpeed;
+      if (ledCount !== undefined && document.activeElement !== $("ledCount")) $("ledCount").value = ledCount;
+      setText("closedCount", `${closedCount}/${required}`);
+      setText("openCount", `${openCount}/${required}`);
+      setText("calDone", calDone ? "yes" : "no");
+      setText("fbHomed", homed ? "yes" : "no");
+      setText("fbClosed", data.fc ?? data.fb_closed);
+      setText("fbOpen", data.fo ?? data.fb_open);
+      setText("fbTravel", data.tr ?? data.fb_travel);
+      setText("fbTol", data.tl ?? data.fb_tol);
+    }
+
+    $("status").onclick = () => run("/api/status");
+    $("stop").onclick = () => run("/api/stop");
+    function calSpeed() {
+      let v = Number($("calSpeed").value);
+      if (!Number.isFinite(v)) v = 25;
+      return Math.round(Math.max(1, Math.min(100, Math.abs(v))));
+    }
+
+    $("setRunSpeed").onclick = () => run("/api/run-speed?value=" + calSpeed());
+    $("runOpen").onclick = () => run("/api/speed?value=" + calSpeed());
+    $("runReverse").onclick = () => run("/api/speed?value=-" + calSpeed());
+    $("setForward").onclick = () => run("/api/calibration/set-direction?open=forward");
+    $("setBackward").onclick = () => run("/api/calibration/set-direction?open=backward");
+    $("captureClosed").onclick = () => run("/api/calibration/capture-closed");
+    $("captureOpen").onclick = () => run("/api/calibration/capture-open");
+    $("finalizeCal").onclick = () => run("/api/calibration/finalize");
+    $("resetCal").onclick = () => run("/api/calibration/reset");
+    $("openFull").onclick = () => run("/api/open-full");
+    $("openTo").onclick = () => {
+      let v = Number($("openToValue").value);
+      if (!Number.isFinite(v)) v = 0;
+      v = Math.max(0, Math.min(1, v));
+      run("/api/open-to?value=" + encodeURIComponent(v));
+    };
+    $("closeFull").onclick = () => run("/api/close-full");
+    $("resetFeedback").onclick = () => run("/api/feedback/reset");
+    $("setLedCount").onclick = () => {
+      let n = Number($("ledCount").value);
+      if (!Number.isFinite(n)) n = 2;
+      n = Math.round(Math.max(1, Math.min(100, n)));
+      run("/api/led/count?value=" + encodeURIComponent(n));
+    };
+    function ledBrightness() {
+      let v = Number($("ledBrightness").value);
+      if (!Number.isFinite(v)) v = 0.7;
+      return Math.max(0, Math.min(1, v));
+    }
+    $("testLedFire").onclick = () => run("/api/led/fire?ms=10000&v=" + encodeURIComponent(ledBrightness()));
+    $("saveWifi").onclick = () => run(
+      "/api/wifi/save?mode=" + encodeURIComponent($("mode").value) +
+      "&ssid=" + encodeURIComponent($("ssid").value) +
+      "&password=" + encodeURIComponent($("pwd").value)
+    );
+
+    setInterval(() => run("/api/status"), 1500);
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DiscoStar Master Panel</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b0710; --card:#171021; --ink:#f8f2ff; --muted:#b9a8c9; --hot:#ff3d8b; --violet:#8b5cff; --line:#31213f; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:var(--ink); background: radial-gradient(circle at 15% 0%, #32113d 0, transparent 34%), radial-gradient(circle at 95% 8%, #4d1733 0, transparent 30%), var(--bg); }
+    main { width:min(520px, 100%); margin:0 auto; padding:18px 14px 28px; }
+    h1 { margin:4px 0 14px; font-size:32px; letter-spacing:-0.04em; }
+    .card { background:color-mix(in srgb, var(--card), transparent 8%); border:1px solid var(--line); border-radius:24px; padding:14px; margin:12px 0; box-shadow:0 18px 50px rgba(0,0,0,.28); }
+    label { display:block; color:var(--muted); font-size:13px; margin:0 0 6px; }
+    input { width:100%; border:1px solid var(--line); border-radius:16px; background:#0f0a17; color:var(--ink); padding:13px 14px; font-size:18px; }
+    input[type="color"] { min-height:64px; padding:5px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; }
+    button { border:0; border-radius:20px; color:white; min-height:68px; padding:14px 12px; font-size:18px; font-weight:800; letter-spacing:.01em; background:linear-gradient(135deg, var(--violet), var(--hot)); box-shadow:0 12px 28px rgba(139,92,255,.26); }
+    button.secondary { background:#251932; box-shadow:none; color:#efe4ff; border:1px solid var(--line); }
+    button.wide { grid-column:1 / -1; }
+    #log { min-height:46px; color:var(--muted); font:13px ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; word-break:break-word; }
+    .hint { color:var(--muted); font-size:13px; line-height:1.35; margin:8px 2px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>DiscoStar</h1>
+
+    <section class="card">
+      <label for="base">ESP Base URL</label>
+      <input id="base" value="http://192.168.4.1" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </section>
+
+    <section class="card">
+      <div class="grid">
+        <button id="openFull">Full Open</button>
+        <button id="closeFull" class="secondary">Full Close</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div>
+          <label for="openToValue">Open To 0..1</label>
+          <input id="openToValue" type="number" min="0" max="1" step="0.01" value="0.5">
+        </div>
+        <button id="openTo">Open To</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <div>
+          <label for="color">LED Color</label>
+          <input id="color" type="color" value="#ff00ff">
+        </div>
+        <div>
+          <label for="brightness">Brightness 0..1</label>
+          <input id="brightness" type="number" min="0" max="1" step="0.05" value="0.7">
+        </div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <button id="ledOn">LED On</button>
+        <button id="ledOff" class="secondary">LED Off</button>
+        <button id="ledStrobe" class="wide">LED Strobe 10s</button>
+      </div>
+      <p class="hint">LED On and Strobe send the selected color and brightness to the ESP.</p>
+    </section>
+
+    <section class="card">
+      <button id="status" class="wide secondary">Refresh Status</button>
+      <div id="log" style="margin-top:10px">Ready.</div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = (msg) => { $("log").textContent = typeof msg === "string" ? msg : JSON.stringify(msg, null, 2); };
+    const base = () => $("base").value.trim().replace(/\/$/, "");
+
+    async function call(path) {
+      try {
+        const res = await fetch(base() + path, { method: "GET" });
+        const txt = await res.text();
+        try { log(JSON.parse(txt)); } catch { log(txt); }
+      } catch (e) {
+        log("Request failed: " + e.message);
+      }
+    }
+
+    function clampNumber(id, fallback, lo, hi) {
+      let v = Number($(id).value);
+      if (!Number.isFinite(v)) v = fallback;
+      v = Math.max(lo, Math.min(hi, v));
+      $(id).value = v;
+      return v;
+    }
+
+    function rgbParams() {
+      const hex = $("color").value.replace("#", "");
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      const v = clampNumber("brightness", 0.7, 0, 1);
+      return "r=" + r + "&g=" + g + "&b=" + b + "&v=" + encodeURIComponent(v);
+    }
+
+    $("openFull").onclick = () => call("/api/open-full");
+    $("closeFull").onclick = () => call("/api/close-full");
+    $("openTo").onclick = () => call("/api/open-to?value=" + encodeURIComponent(clampNumber("openToValue", 0.5, 0, 1)));
+    $("ledOn").onclick = () => call("/api/led/set?" + rgbParams());
+    $("ledOff").onclick = () => call("/api/led/off");
+    $("ledStrobe").onclick = () => call("/api/led/strobe?" + rgbParams() + "&ms=10000");
+    $("status").onclick = () => call("/api/status");
+  </script>
+</body>
+</html>
